@@ -5,110 +5,78 @@ import json
 import math
 from pathlib import Path
 import re
+import os
 
 # ==============================================================================
 # KONFIGURASI APLIKASI
 # ==============================================================================
+DEFAULT_SETTINGS = {
+    "KEY_MOVE_AMOUNT": 1,
+    "KEY_SHIFT_MOVE_AMOUNT": 10
+}
+SETTINGS_FILENAME = "editor_settings.json"
+
 FINAL_WIDTH = 4080
 FINAL_HEIGHT = 6080
 CANVAS_WIDTH = 600
 CANVAS_HEIGHT = int(CANVAS_WIDTH * (FINAL_HEIGHT / FINAL_WIDTH))
 RULER_SIZE = 25
 PANEL_WIDTH = 350
-KEY_MOVE_AMOUNT = 1
-KEY_SHIFT_MOVE_AMOUNT = 10
 ROTATION_SNAP_DEGREES = 15
 
 # ==============================================================================
 # LOGIKA UNDO/REDO (COMMAND PATTERN)
 # ==============================================================================
 class Command:
-    def execute(self):
-        raise NotImplementedError
-    def undo(self):
-        raise NotImplementedError
+    def execute(self): raise NotImplementedError
+    def undo(self): raise NotImplementedError
 
 class TransformCommand(Command):
     def __init__(self, editor, slots, before_states, after_states):
-        self.editor = editor
-        self.slots = list(slots)
-        self.before_states = before_states
-        self.after_states = after_states
-
+        self.editor, self.slots, self.before_states, self.after_states = editor, list(slots), before_states, after_states
     def execute(self):
         for slot in self.slots:
             if self.editor.is_slot_valid(slot):
-                slot.set_data(self.after_states[slot.id])
-                self.editor.update_slots_visuals([slot])
-
+                slot.set_data(self.after_states[slot.id]); self.editor.update_slots_visuals([slot])
     def undo(self):
         for slot in self.slots:
             if self.editor.is_slot_valid(slot):
-                slot.set_data(self.before_states[slot.id])
-                self.editor.update_slots_visuals([slot])
+                slot.set_data(self.before_states[slot.id]); self.editor.update_slots_visuals([slot])
 
 class CreateCommand(Command):
     def __init__(self, editor, slot_data_list):
-        self.editor = editor
-        self.slot_data_list = slot_data_list
-        self.created_slots = []
-
+        self.editor, self.slot_data_list, self.created_slots = editor, slot_data_list, []
     def execute(self):
         self.created_slots.clear()
-        for data in self.slot_data_list:
-            slot = self.editor.create_slot_from_data(data)
-            self.created_slots.append(slot)
+        for data in self.slot_data_list: self.created_slots.append(self.editor.create_slot_from_data(data))
         self.editor.select_slots(self.created_slots)
-
     def undo(self):
         self.editor.delete_slots(self.created_slots, register_undo=False)
 
 class DeleteCommand(Command):
     def __init__(self, editor, slots_to_delete):
-        self.editor = editor
-        self.slots_to_delete = list(slots_to_delete)
+        self.editor, self.slots_to_delete = editor, list(slots_to_delete)
         self.slot_data = [s.get_data() for s in slots_to_delete]
-
     def execute(self):
         self.editor.delete_slots(self.slots_to_delete, register_undo=False)
-
     def undo(self):
         self.slots_to_delete.clear()
-        for data in self.slot_data:
-            slot = self.editor.create_slot_from_data(data)
-            self.slots_to_delete.append(slot)
+        for data in self.slot_data: self.slots_to_delete.append(self.editor.create_slot_from_data(data))
         self.editor.select_slots(self.slots_to_delete)
 
 class UndoManager:
     def __init__(self, editor):
-        self.editor = editor
-        self.undo_stack = []
-        self.redo_stack = []
-
+        self.editor, self.undo_stack, self.redo_stack = editor, [], []
     def register(self, command):
-        self.undo_stack.append(command)
-        self.redo_stack.clear()
-        self.update_menu_state()
-
+        self.undo_stack.append(command); self.redo_stack.clear(); self.update_menu_state()
     def undo(self):
         if self.undo_stack:
-            command = self.undo_stack.pop()
-            command.undo()
-            self.redo_stack.append(command)
-            self.update_menu_state()
-
+            command = self.undo_stack.pop(); command.undo(); self.redo_stack.append(command); self.update_menu_state()
     def redo(self):
         if self.redo_stack:
-            command = self.redo_stack.pop()
-            command.execute()
-            self.undo_stack.append(command)
-            self.update_menu_state()
-
+            command = self.redo_stack.pop(); command.execute(); self.undo_stack.append(command); self.update_menu_state()
     def clear(self):
-        self.undo_stack.clear()
-        self.redo_stack.clear()
-        self.update_menu_state()
-
+        self.undo_stack.clear(); self.redo_stack.clear(); self.update_menu_state()
     def update_menu_state(self):
         self.editor.update_undo_redo_menu_state()
 
@@ -117,9 +85,7 @@ class UndoManager:
 # ==============================================================================
 class Slot:
     def __init__(self, canvas, data, on_update_callback):
-        self.canvas = canvas
-        self.on_update_callback = on_update_callback
-        self.id = id(self)
+        self.canvas, self.on_update_callback, self.id = canvas, on_update_callback, id(self)
         self.canvas_items = []
         self.set_data(data)
         self.draw()
@@ -133,24 +99,24 @@ class Slot:
         self.is_selected = data.get("is_selected", False)
         self.is_visible = data.get("is_visible", True)
         self.aspect_lock_16_9 = data.get("aspect_lock_16_9", False)
+        self.is_locked = data.get("is_locked", False)
 
     def get_data(self):
-        return {"name": self.name, "x": self.x, "y": self.y, "width": self.width, "height": self.height, "rotation_angle": self.rotation_angle, "photo_index": self.photo_index, "is_selected": self.is_selected, "is_visible": self.is_visible, "aspect_lock_16_9": self.aspect_lock_16_9}
+        return {"name": self.name, "x": self.x, "y": self.y, "width": self.width, "height": self.height, "rotation_angle": self.rotation_angle, "photo_index": self.photo_index, "is_selected": self.is_selected, "is_visible": self.is_visible, "aspect_lock_16_9": self.aspect_lock_16_9, "is_locked": self.is_locked}
 
     def draw(self):
         self.destroy_canvas_items()
-        if not self.is_visible:
-            return
-        zoom = self.canvas.zoom_factor
-        offset_x, offset_y = self.canvas.offset
+        if not self.is_visible: return
+        zoom = self.canvas.zoom_factor; offset_x, offset_y = self.canvas.offset
         screen_x, screen_y = (self.x - offset_x) * zoom, (self.y - offset_y) * zoom
         screen_w, screen_h = self.width * zoom, self.height * zoom
         center_x, center_y = screen_x + screen_w / 2, screen_y + screen_h / 2
         points = [(screen_x, screen_y), (screen_x + screen_w, screen_y), (screen_x + screen_w, screen_y + screen_h), (screen_x, screen_y + screen_h)]
         rotated_points = [self._rotate_point(p[0], p[1], center_x, center_y) for p in points]
         outline_color, outline_width = ("orange", 3) if self.is_selected else ("cyan", 2)
+        stipple_pattern = "gray50" if self.is_locked else ""
         common_tags = (f"slot_{self.id}", "slot_item")
-        polygon_id = self.canvas.create_polygon(rotated_points, outline=outline_color, width=outline_width, fill="blue", stipple="gray25", tags=common_tags + ("slot_body",))
+        polygon_id = self.canvas.create_polygon(rotated_points, outline=outline_color, width=outline_width, fill="blue", stipple=stipple_pattern, tags=common_tags + ("slot_body",))
         self.canvas_items.append(polygon_id)
         if self.is_selected:
             self._draw_handles(rotated_points, common_tags)
@@ -169,19 +135,16 @@ class Slot:
             self.canvas_items.append(handle_id)
 
     def destroy_canvas_items(self):
-        for item_id in self.canvas_items:
-            self.canvas.delete(item_id)
+        for item_id in self.canvas_items: self.canvas.delete(item_id)
         self.canvas_items.clear()
 
     def _rotate_point(self, x, y, cx, cy):
-        angle_rad = math.radians(self.rotation_angle)
-        temp_x, temp_y = x - cx, y - cy
+        angle_rad = math.radians(self.rotation_angle); temp_x, temp_y = x - cx, y - cy
         return temp_x * math.cos(angle_rad) - temp_y * math.sin(angle_rad) + cx, temp_x * math.sin(angle_rad) + temp_y * math.cos(angle_rad) + cy
 
     def set_selected(self, selected_status):
         if self.is_selected != selected_status:
-            self.is_selected = selected_status
-            self.draw()
+            self.is_selected = selected_status; self.draw()
             self.on_update_callback([self], from_selection=True)
 
     def to_dict(self):
@@ -196,85 +159,60 @@ class LayerPanel(tk.Frame):
         self.editor, self.layer_widgets = editor, {}
         self.COLOR_DEFAULT, self.COLOR_SELECTED = self.cget('bg'), '#cce5ff'
         tk.Label(self, text="Layers & Properties", font=("Arial", 12, "bold")).pack(pady=5, padx=5)
-        self.canvas = tk.Canvas(self, borderwidth=0, highlightthickness=0)
-        self.frame = tk.Frame(self.canvas)
-        self.scrollbar = tk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
-        self.canvas.configure(yscrollcommand=self.scrollbar.set)
-        self.scrollbar.pack(side="right", fill="y")
-        self.canvas.pack(side="left", fill="both", expand=True)
+        self.canvas = tk.Canvas(self, borderwidth=0, highlightthickness=0); self.frame = tk.Frame(self.canvas)
+        self.scrollbar = tk.Scrollbar(self, orient="vertical", command=self.canvas.yview); self.canvas.configure(yscrollcommand=self.scrollbar.set)
+        self.scrollbar.pack(side="right", fill="y"); self.canvas.pack(side="left", fill="both", expand=True)
         self.canvas_frame = self.canvas.create_window((0,0), window=self.frame, anchor="nw")
         self.frame.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
         self.canvas.bind('<Configure>', lambda e: self.canvas.itemconfig(self.canvas_frame, width=e.width))
 
     def sync_ui(self, slots):
-        for child in self.frame.winfo_children():
-            child.destroy()
+        for child in self.frame.winfo_children(): child.destroy()
         self.layer_widgets.clear()
-        for slot in reversed(slots):
-            self._add_layer_widget(slot)
+        for slot in reversed(slots): self._add_layer_widget(slot)
 
     def _add_layer_widget(self, slot):
-        row_frame = tk.Frame(self.frame)
-        row_frame.pack(fill="x", expand=True, pady=2, padx=2)
-        vars_dict = {'name': tk.StringVar(value=slot.name), 'pos_x': tk.DoubleVar(value=slot.x), 'pos_y': tk.DoubleVar(value=slot.y), 'size_w': tk.DoubleVar(value=slot.width), 'size_h': tk.DoubleVar(value=slot.height), 'rot': tk.DoubleVar(value=slot.rotation_angle), 'visible': tk.BooleanVar(value=slot.is_visible), 'lock': tk.BooleanVar(value=slot.aspect_lock_16_9)}
+        row_frame = tk.Frame(self.frame); row_frame.pack(fill="x", expand=True, pady=2, padx=2)
+        vars_dict = {'name': tk.StringVar(value=slot.name), 'pos_x': tk.DoubleVar(value=slot.x), 'pos_y': tk.DoubleVar(value=slot.y), 'size_w': tk.DoubleVar(value=slot.width), 'size_h': tk.DoubleVar(value=slot.height), 'rot': tk.DoubleVar(value=slot.rotation_angle), 'visible': tk.BooleanVar(value=slot.is_visible), 'lock_16_9': tk.BooleanVar(value=slot.aspect_lock_16_9), 'locked': tk.BooleanVar(value=slot.is_locked)}
+        
         def on_entry_update(event=None):
             before_state = {slot.id: slot.get_data()}
             slot.name = vars_dict['name'].get()
-            slot.x, slot.y, slot.width, slot.height, slot.rotation_angle, slot.is_visible, slot.aspect_lock_16_9 = (vars_dict['pos_x'].get(), vars_dict['pos_y'].get(), vars_dict['size_w'].get(), vars_dict['size_h'].get(), vars_dict['rot'].get(), vars_dict['visible'].get(), vars_dict['lock'].get())
+            slot.x, slot.y, slot.width, slot.height, slot.rotation_angle = (vars_dict['pos_x'].get(), vars_dict['pos_y'].get(), vars_dict['size_w'].get(), vars_dict['size_h'].get(), vars_dict['rot'].get())
+            slot.is_visible, slot.aspect_lock_16_9, slot.is_locked = vars_dict['visible'].get(), vars_dict['lock_16_9'].get(), vars_dict['locked'].get()
             after_state = {slot.id: slot.get_data()}
-            if before_state != after_state:
-                self.editor.undo_manager.register(TransformCommand(self.editor, [slot], before_state, after_state))
+            if before_state != after_state: self.editor.undo_manager.register(TransformCommand(self.editor, [slot], before_state, after_state))
             self.editor.update_slots_visuals([slot])
         
-        header_frame = tk.Frame(row_frame)
-        header_frame.pack(fill="x")
-        vis_check = tk.Checkbutton(header_frame, variable=vars_dict['visible'], command=on_entry_update)
-        vis_check.pack(side="left")
-        name_entry = tk.Entry(header_frame, textvariable=vars_dict['name'])
-        name_entry.pack(side="left", fill="x", expand=True)
-        name_entry.bind("<Return>", on_entry_update)
-        name_entry.bind("<FocusOut>", on_entry_update)
+        header_frame = tk.Frame(row_frame); header_frame.pack(fill="x")
+        vis_check = tk.Checkbutton(header_frame, variable=vars_dict['visible'], command=on_entry_update, text="👁"); vis_check.pack(side="left")
+        lock_check = tk.Checkbutton(header_frame, variable=vars_dict['locked'], command=on_entry_update, text="🔒"); lock_check.pack(side="left")
+        name_entry = tk.Entry(header_frame, textvariable=vars_dict['name']); name_entry.pack(side="left", fill="x", expand=True); name_entry.bind("<Return>", on_entry_update); name_entry.bind("<FocusOut>", on_entry_update)
         
-        prop_frame = tk.Frame(row_frame)
-        prop_frame.pack(fill="x", padx=15, pady=2)
-        tk.Label(prop_frame, text="Pos:").grid(row=0, column=0, sticky='w', pady=1)
-        tk.Entry(prop_frame, textvariable=vars_dict['pos_x'], width=6).grid(row=0, column=1, padx=(2,5))
-        tk.Entry(prop_frame, textvariable=vars_dict['pos_y'], width=6).grid(row=0, column=2)
-        tk.Label(prop_frame, text="Size:").grid(row=0, column=3, sticky='w', padx=(8,0), pady=1)
-        tk.Entry(prop_frame, textvariable=vars_dict['size_w'], width=6).grid(row=0, column=4, padx=(2,5))
-        tk.Entry(prop_frame, textvariable=vars_dict['size_h'], width=6).grid(row=0, column=5)
-        tk.Label(prop_frame, text="Rot:").grid(row=1, column=0, sticky='w', pady=1)
-        tk.Entry(prop_frame, textvariable=vars_dict['rot'], width=6).grid(row=1, column=1)
-        lock_check = tk.Checkbutton(prop_frame, text="16:9 Lock", variable=vars_dict['lock'], command=on_entry_update)
-        lock_check.grid(row=1, column=3, columnspan=3, sticky='w', padx=(8,0))
+        prop_frame = tk.Frame(row_frame); prop_frame.pack(fill="x", padx=15, pady=2)
+        tk.Label(prop_frame, text="Pos:").grid(row=0, column=0, sticky='w', pady=1); tk.Entry(prop_frame, textvariable=vars_dict['pos_x'], width=6).grid(row=0, column=1, padx=(2,5)); tk.Entry(prop_frame, textvariable=vars_dict['pos_y'], width=6).grid(row=0, column=2)
+        tk.Label(prop_frame, text="Size:").grid(row=0, column=3, sticky='w', padx=(8,0), pady=1); tk.Entry(prop_frame, textvariable=vars_dict['size_w'], width=6).grid(row=0, column=4, padx=(2,5)); tk.Entry(prop_frame, textvariable=vars_dict['size_h'], width=6).grid(row=0, column=5)
+        tk.Label(prop_frame, text="Rot:").grid(row=1, column=0, sticky='w', pady=1); tk.Entry(prop_frame, textvariable=vars_dict['rot'], width=6).grid(row=1, column=1)
+        lock_16_9_check = tk.Checkbutton(prop_frame, text="16:9", variable=vars_dict['lock_16_9'], command=on_entry_update); lock_16_9_check.grid(row=1, column=3, columnspan=3, sticky='w', padx=(8,0))
         
         ttk.Separator(row_frame, orient='horizontal').pack(fill='x', pady=5)
-        self.layer_widgets[slot.id] = {"frame": row_frame, "header": header_frame, "properties": prop_frame, "vis_check": vis_check, "lock_check": lock_check, "vars": vars_dict}
+        self.layer_widgets[slot.id] = {"frame": row_frame, "header": header_frame, "properties": prop_frame, "vis_check": vis_check, "lock_check": lock_check, "lock_16_9_check": lock_16_9_check, "vars": vars_dict}
         self.set_layer_selected_state(slot, slot.is_selected)
 
     def set_layer_selected_state(self, slot, is_selected):
         if slot.id in self.layer_widgets:
-            widgets = self.layer_widgets[slot.id]
-            new_color = self.COLOR_SELECTED if is_selected else self.COLOR_DEFAULT
+            widgets = self.layer_widgets[slot.id]; new_color = self.COLOR_SELECTED if is_selected else self.COLOR_DEFAULT
             for key, widget in widgets.items():
                 if key != 'vars':
                     widget.config(bg=new_color)
                     if key == 'properties':
                         for child in widget.winfo_children():
-                            if isinstance(child, (tk.Label, tk.Checkbutton)):
-                                child.config(bg=new_color)
-
+                            if isinstance(child, (tk.Label, tk.Checkbutton)): child.config(bg=new_color)
+                            
     def update_properties(self, slot):
         if slot.id in self.layer_widgets:
             v = self.layer_widgets[slot.id]["vars"]
-            v['name'].set(slot.name)
-            v['pos_x'].set(round(slot.x,1))
-            v['pos_y'].set(round(slot.y,1))
-            v['size_w'].set(round(slot.width,1))
-            v['size_h'].set(round(slot.height,1))
-            v['rot'].set(round(slot.rotation_angle % 360,1))
-            v['visible'].set(slot.is_visible)
-            v['lock'].set(slot.aspect_lock_16_9)
+            v['name'].set(slot.name); v['pos_x'].set(round(slot.x,1)); v['pos_y'].set(round(slot.y,1)); v['size_w'].set(round(slot.width,1)); v['size_h'].set(round(slot.height,1)); v['rot'].set(round(slot.rotation_angle % 360,1)); v['visible'].set(slot.is_visible); v['lock_16_9'].set(slot.aspect_lock_16_9); v['locked'].set(slot.is_locked)
 
 # ==============================================================================
 # CLASS APLIKASI UTAMA
@@ -283,9 +221,11 @@ class FrameLayoutEditor(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Frame Layout Editor Pro")
+        self.load_settings()
         self.geometry(f"{CANVAS_WIDTH + RULER_SIZE + PANEL_WIDTH}x{CANVAS_HEIGHT + RULER_SIZE + 50}")
         
         self.frame_path, self.original_frame_image, self.photo_image = None, None, None
+        self.image_cache = {}
         self.slots, self.selected_slots = [], []
         self._drag_state = {}
         self.clipboard = None
@@ -322,10 +262,16 @@ class FrameLayoutEditor(tk.Tk):
         self.edit_menu.add_command(label="Duplicate", accelerator="Ctrl+D", command=self.duplicate_selection)
         self.edit_menu.add_separator()
         self.edit_menu.add_command(label="Delete", accelerator="Delete/Backspace", command=self.delete_selection)
+        self.edit_menu.add_separator()
+        self.edit_menu.add_command(label="Preferences...", command=self.open_preferences)
         
         toolbar = tk.Frame(self, bd=1, relief="raised")
         toolbar.pack(side="top", fill="x")
-        tk.Button(toolbar, text="Add Photo Slot", command=self.add_slot).pack(side="left", padx=5, pady=2)
+        tk.Button(toolbar, text="Add Slot", command=self.add_slot).pack(side="left", padx=5, pady=2)
+        dist_h_btn = tk.Button(toolbar, text="Distribute H", command=lambda: self.distribute_selection('h'))
+        dist_h_btn.pack(side="left", padx=2, pady=2)
+        dist_v_btn = tk.Button(toolbar, text="Distribute V", command=lambda: self.distribute_selection('v'))
+        dist_v_btn.pack(side="left", padx=(0,5), pady=2)
         
         tk.Label(toolbar, text="Zoom:").pack(side="left", padx=(10, 2))
         zoom_entry = tk.Entry(toolbar, width=8, textvariable=self.zoom_var)
@@ -405,8 +351,7 @@ class FrameLayoutEditor(tk.Tk):
         zoom = self.canvas.zoom_factor
         possible_steps = [1, 2, 5, 10, 25, 50, 100, 200, 500, 1000, 2000, 5000]
         for step in possible_steps:
-            if step * zoom > 60:
-                return step
+            if step * zoom > 60: return step
         return possible_steps[-1]
 
     def draw_rulers(self):
@@ -415,10 +360,8 @@ class FrameLayoutEditor(tk.Tk):
         w, h = self.winfo_width(), self.winfo_height()
         if w == 1 and h == 1: return
         
-        zoom = self.canvas.zoom_factor
-        offset_x, offset_y = self.canvas.offset
-        step = self.get_ruler_step()
-        sub_step = step / 5
+        zoom, (offset_x, offset_y) = self.canvas.zoom_factor, self.canvas.offset
+        step, sub_step = self.get_ruler_step(), self.get_ruler_step() / 5
         
         start_world_x = int(offset_x / sub_step) * sub_step
         for i_world in range(int(start_world_x), int(offset_x + w / zoom) + int(step), int(sub_step)):
@@ -461,19 +404,16 @@ class FrameLayoutEditor(tk.Tk):
                 self.layer_panel.update_properties(slot)
 
     def update_scrollbars(self):
-        zoom = self.canvas.zoom_factor
-        offset_x, offset_y = self.canvas.offset
+        zoom = self.canvas.zoom_factor; offset_x, offset_y = self.canvas.offset
         vw, vh = self.VIRTUAL_WORLD_SIZE
         canvas_w, canvas_h = self.canvas.winfo_width(), self.canvas.winfo_height()
         if canvas_w <= 1 or canvas_h <= 1: return
         
         vr_x = (canvas_w / zoom) / vw
-        if vr_x >= 1.0: self.h_scrollbar.set(0, 1)
-        else: self.h_scrollbar.set(offset_x/vw, (offset_x + (canvas_w/zoom))/vw)
+        self.h_scrollbar.set(*(0, 1) if vr_x >= 1.0 else (offset_x/vw, (offset_x + (canvas_w/zoom))/vw))
         
         vr_y = (canvas_h / zoom) / vh
-        if vr_y >= 1.0: self.v_scrollbar.set(0, 1)
-        else: self.v_scrollbar.set(offset_y/vh, (offset_y + (canvas_h/zoom))/vh)
+        self.v_scrollbar.set(*(0, 1) if vr_y >= 1.0 else (offset_y/vh, (offset_y + (canvas_h/zoom))/vh))
 
     def update_zoom_display(self):
         self.zoom_var.set(f"{self.canvas.zoom_factor * 100:.1f}%")
@@ -531,18 +471,19 @@ class FrameLayoutEditor(tk.Tk):
         clicked_item_id = self.canvas.find_closest(event.x, event.y)
         tags = self.canvas.gettags(clicked_item_id[0]) if clicked_item_id else []
         self.is_panning_or_zooming = True
-        if "slot_item" in tags:
-            slot_id = int(next(t for t in tags if t.startswith("slot_")).split('_')[1])
-            slot = self.get_slot_by_id(slot_id)
-            if not slot: return
+        
+        slot_to_select = self.get_slot_by_id(int(next((t for t in tags if t.startswith("slot_")), "slot_0").split('_')[1])) if "slot_item" in tags else None
+        
+        if slot_to_select and not slot_to_select.is_locked:
             if not (event.state & 0x0001 or event.state & 0x0004):
-                if slot not in self.selected_slots: self.select_slots([slot])
+                if slot_to_select not in self.selected_slots:
+                    self.select_slots([slot_to_select])
             else:
                 new_selection = self.selected_slots[:]
-                if slot in new_selection:
-                    new_selection.remove(slot)
+                if slot_to_select in new_selection:
+                    new_selection.remove(slot_to_select)
                 else:
-                    new_selection.append(slot)
+                    new_selection.append(slot_to_select)
                 self.select_slots(new_selection)
             
             drag_type, handle_type = "body", None
@@ -551,7 +492,7 @@ class FrameLayoutEditor(tk.Tk):
             elif "rotate_handle" in tags:
                 drag_type = "rotate"
             self._drag_state = {"type": drag_type, "handle_type": handle_type, "start_x": world_x, "start_y": world_y, "before_states": {s.id: s.get_data() for s in self.selected_slots}}
-        else:
+        elif "slot_item" not in tags:
             self.select_slots([])
         
     def on_canvas_drag(self, event):
@@ -563,7 +504,8 @@ class FrameLayoutEditor(tk.Tk):
             if drag_type == "body":
                 initial_state = self._drag_state["before_states"][slot.id]
                 total_dx, total_dy = world_x - self._drag_state["start_x"], world_y - self._drag_state["start_y"]
-                slot.x, slot.y = initial_state["x"] + total_dx, initial_state["y"] + total_dy
+                slot.x = initial_state["x"] + total_dx
+                slot.y = initial_state["y"] + total_dy
             elif drag_type == "resize":
                 self.resize_slot(slot, world_x, world_y, shift_pressed)
             elif drag_type == "rotate":
@@ -578,9 +520,11 @@ class FrameLayoutEditor(tk.Tk):
     def resize_slot(self, slot, mouse_x, mouse_y, shift_pressed):
         initial_state = self._drag_state["before_states"][slot.id]
         handle = self._drag_state["handle_type"]
-        dx_world, dy_world = mouse_x - self._drag_state["start_x"], mouse_y - self._drag_state["start_y"]
-        angle_rad_inv = math.radians(-initial_state["rotation_angle"])
         
+        dx_world = mouse_x - self._drag_state["start_x"]
+        dy_world = mouse_y - self._drag_state["start_y"]
+        
+        angle_rad_inv = math.radians(-initial_state["rotation_angle"])
         udx = dx_world * math.cos(angle_rad_inv) - dy_world * math.sin(angle_rad_inv)
         udy = dx_world * math.sin(angle_rad_inv) + dy_world * math.cos(angle_rad_inv)
         
@@ -595,19 +539,13 @@ class FrameLayoutEditor(tk.Tk):
         if h < 20: h = 20
 
         if slot.aspect_lock_16_9:
-            if 'e' in handle or 'w' in handle or 'ne' in handle or 'se' in handle:
-                h = w * (9/16)
-            else:
-                w = h * (16/9)
+            if 'e' in handle or 'w' in handle or 'ne' in handle or 'se' in handle: h = w * (9/16)
+            else: w = h * (16/9)
         elif shift_pressed and len(handle) == 2:
             ratio = initial_state["height"] / initial_state["width"]
-            if abs(udx) > abs(udy):
-                w = w
-                h = w * ratio
-            else:
-                h = h
-                w = h / ratio
-
+            if abs(udx) > abs(udy): h = w * ratio
+            else: w = h / ratio
+        
         slot.width, slot.height, slot.x, slot.y = w, h, x, y
         
         if handle in ['n', 'w', 'ne', 'nw', 'sw']:
@@ -654,71 +592,91 @@ class FrameLayoutEditor(tk.Tk):
         self.slots.append(slot)
         self.layer_panel.sync_ui(self.slots)
         return slot
-
     def add_slot(self):
         index = simpledialog.askinteger("Input", "Enter Photo Index:", parent=self, minvalue=0)
         if index is not None:
             cmd = CreateCommand(self, [{"photo_index": index}])
             self.undo_manager.register(cmd)
             cmd.execute()
-
     def delete_slots(self, slots_to_delete, register_undo=True):
         ids = {s.id for s in slots_to_delete}
         self.slots = [s for s in self.slots if s.id not in ids]
         self.layer_panel.sync_ui(self.slots)
         for s in slots_to_delete:
             self.canvas.delete(f"slot_{s.id}")
-
     def delete_selection(self, event=None):
         if self.selected_slots:
             cmd = DeleteCommand(self, self.selected_slots)
             self.undo_manager.register(cmd)
             cmd.execute()
-
     def duplicate_selection(self, event=None):
         if self.selected_slots:
             data_list = [s.get_data() for s in self.selected_slots]
             for d in data_list:
-                d['x'] += 20
-                d['y'] += 20
+                d['x'] += 20; d['y'] += 20
             cmd = CreateCommand(self, data_list)
-            self.undo_manager.register(cmd)
-            cmd.execute()
-
+            self.undo_manager.register(cmd); cmd.execute()
     def copy_selection(self, event=None):
         if self.selected_slots:
             self.clipboard = [s.get_data() for s in self.selected_slots]
-
     def paste_from_clipboard(self, event=None):
         if self.clipboard:
             data_list = [d.copy() for d in self.clipboard]
             for d in data_list:
-                d['x'] += 20
-                d['y'] += 20
+                d['x'] += 20; d['y'] += 20
             cmd = CreateCommand(self, data_list)
-            self.undo_manager.register(cmd)
-            cmd.execute()
+            self.undo_manager.register(cmd); cmd.execute()
+            
+    def distribute_selection(self, axis='h'):
+        if len(self.selected_slots) < 3: return
+        before_states = {s.id: s.get_data() for s in self.selected_slots}
+        if axis == 'h':
+            slots = sorted(self.selected_slots, key=lambda s: s.x)
+            total_width = sum(s.width for s in slots)
+            min_x = slots[0].x
+            max_x = slots[-1].x + slots[-1].width
+            gap = (max_x - min_x - total_width) / (len(slots) - 1)
+            current_x = min_x
+            for slot in slots:
+                slot.x = current_x
+                current_x += slot.width + gap
+        else: # 'v'
+            slots = sorted(self.selected_slots, key=lambda s: s.y)
+            total_height = sum(s.height for s in slots)
+            min_y = slots[0].y
+            max_y = slots[-1].y + slots[-1].height
+            gap = (max_y - min_y - total_height) / (len(slots) - 1)
+            current_y = min_y
+            for slot in slots:
+                slot.y = current_y
+                current_y += slot.height + gap
+        after_states = {s.id: s.get_data() for s in self.selected_slots}
+        self.undo_manager.register(TransformCommand(self, self.selected_slots, before_states, after_states))
+        self.update_slots_visuals(self.selected_slots)
 
     def load_frame_image_dialog(self):
         path = filedialog.askopenfilename(filetypes=[("Image Files", "*.png;*.jpg;*.jpeg")])
         if path:
             self.load_frame_image(path)
-
     def load_frame_image(self, new_path=None):
-        if new_path:
-            self.frame_path = new_path
-        if not self.frame_path:
-            return
+        if new_path: self.frame_path = new_path
+        if not self.frame_path: return
         try:
             with Image.open(self.frame_path) as img:
                 self.original_frame_image = img.copy()
+            self.image_cache = {}
+            self.image_cache[1.0] = self.original_frame_image
+            for factor in [0.5, 0.25, 0.1]:
+                w, h = int(self.original_frame_image.width * factor), int(self.original_frame_image.height * factor)
+                if w > 0 and h > 0:
+                    self.image_cache[factor] = self.original_frame_image.resize((w,h), Image.Resampling.LANCZOS)
             self.canvas.zoom_factor = CANVAS_WIDTH / self.original_frame_image.width
             self.canvas.offset = (0,0)
             self.update_all_visuals()
         except Exception as e:
             messagebox.showerror("Error", f"Could not load frame image:\n{e}")
             self.frame_path = None
-
+            
     def update_background_image(self):
         if not self.original_frame_image:
             self.canvas.delete("background_image")
@@ -729,8 +687,11 @@ class FrameLayoutEditor(tk.Tk):
             self.canvas.delete("background_image")
             return
         
+        best_cache_key = min([k for k in self.image_cache.keys() if k >= self.canvas.zoom_factor], default=1.0)
+        source_img = self.image_cache[best_cache_key]
+        
         resample_filter = Image.Resampling.NEAREST if self.is_panning_or_zooming else Image.Resampling.LANCZOS
-        resized_img = self.original_frame_image.resize((w, h), resample_filter)
+        resized_img = source_img.resize((w, h), resample_filter)
         self.photo_image = ImageTk.PhotoImage(resized_img)
         self.canvas.delete("background_image")
         
@@ -754,19 +715,14 @@ class FrameLayoutEditor(tk.Tk):
         self.undo_manager.clear()
 
     def save_project(self):
-        if not self.frame_path:
-            messagebox.showwarning("Warning", "Please load a frame first.")
-            return
+        if not self.frame_path: messagebox.showwarning("Warning", "Please load a frame first."); return
         path = filedialog.asksaveasfilename(defaultextension=".layout", filetypes=[("Layout Files", "*.layout")])
         if not path: return
         project_data = {"frame_path": self.frame_path, "slots": [s.get_data() for s in self.slots]}
-        with open(path, 'w') as f:
-            json.dump(project_data, f, indent=2)
-
+        with open(path, 'w') as f: json.dump(project_data, f, indent=2)
+            
     def generate_json(self):
-        if not self.slots:
-            messagebox.showinfo("Info", "No slots to export.")
-            return
+        if not self.slots: messagebox.showinfo("Info", "No slots to export."); return
         output_slots = [s.to_dict() for s in self.slots]
         frame_name = Path(self.frame_path).name if self.frame_path else "your_frame.png"
         final_json = {frame_name: {"slots": sorted(output_slots, key=lambda x: x['photo_index'])}}
@@ -780,28 +736,59 @@ class FrameLayoutEditor(tk.Tk):
         text_widget.pack(padx=10, pady=10, fill="both", expand=True)
         text_widget.insert("1.0", json_string)
         text_widget.config(state="disabled")
-        def copy_to_clipboard():
-            self.clipboard_clear()
-            self.clipboard_append(json_string)
-            copy_btn.config(text="Copied!")
-        copy_btn = tk.Button(popup, text="Copy to Clipboard", command=copy_to_clipboard)
-        copy_btn.pack(pady=5)
+        def copy_to_clipboard(): self.clipboard_clear(); self.clipboard_append(json_string); copy_btn.config(text="Copied!")
+        copy_btn = tk.Button(popup, text="Copy to Clipboard", command=copy_to_clipboard); copy_btn.pack(pady=5)
 
+    def open_preferences(self):
+        pref_win = tk.Toplevel(self)
+        pref_win.title("Preferences")
+        
+        tk.Label(pref_win, text="Key Move Amount:").grid(row=0, column=0, padx=10, pady=5, sticky="w")
+        key_move_var = tk.IntVar(value=self.settings['KEY_MOVE_AMOUNT'])
+        tk.Entry(pref_win, textvariable=key_move_var).grid(row=0, column=1, padx=10, pady=5)
+        
+        tk.Label(pref_win, text="Shift + Key Move Amount:").grid(row=1, column=0, padx=10, pady=5, sticky="w")
+        key_shift_move_var = tk.IntVar(value=self.settings['KEY_SHIFT_MOVE_AMOUNT'])
+        tk.Entry(pref_win, textvariable=key_shift_move_var).grid(row=1, column=1, padx=10, pady=5)
+        
+        def save_prefs():
+            self.settings['KEY_MOVE_AMOUNT'] = key_move_var.get()
+            self.settings['KEY_SHIFT_MOVE_AMOUNT'] = key_shift_move_var.get()
+            self.save_settings()
+            pref_win.destroy()
+            
+        tk.Button(pref_win, text="Save & Close", command=save_prefs).grid(row=2, column=0, columnspan=2, pady=10)
+
+    def save_settings(self):
+        with open(SETTINGS_FILENAME, 'w') as f:
+            json.dump(self.settings, f, indent=2)
+
+    def load_settings(self):
+        if os.path.exists(SETTINGS_FILENAME):
+            with open(SETTINGS_FILENAME, 'r') as f:
+                self.settings = json.load(f)
+        else:
+            self.settings = DEFAULT_SETTINGS.copy()
+    
     def handle_key_press(self, event):
         if not self.selected_slots or isinstance(self.focus_get(), tk.Entry):
             return
+        
         key = event.keysym
         dx, dy = 0, 0
-        if key == "Up": dy = -KEY_MOVE_AMOUNT
-        elif key == "Down": dy = KEY_MOVE_AMOUNT
-        elif key == "Left": dx = -KEY_MOVE_AMOUNT
-        elif key == "Right": dx = KEY_MOVE_AMOUNT
-        else:
-            return
+        
+        key_move = self.settings.get('KEY_MOVE_AMOUNT', 1)
+        key_shift_move = self.settings.get('KEY_SHIFT_MOVE_AMOUNT', 10)
+
+        if key == "Up": dy = -key_move
+        elif key == "Down": dy = key_move
+        elif key == "Left": dx = -key_move
+        elif key == "Right": dx = key_move
+        else: return
         
         if event.state & 0x0001:
-            dx *= (KEY_SHIFT_MOVE_AMOUNT/KEY_MOVE_AMOUNT)
-            dy *= (KEY_SHIFT_MOVE_AMOUNT/KEY_MOVE_AMOUNT)
+            dx = (dx / key_move) * key_shift_move
+            dy = (dy / key_move) * key_shift_move
         
         before = {s.id: s.get_data() for s in self.selected_slots}
         for slot in self.selected_slots:
